@@ -1,0 +1,96 @@
+-- ============================================================================
+-- EcoChef — Queries de demonstração (SQL Server / Azure SQL Database)
+-- ============================================================================
+
+-- 1. Filtro simples: receitas públicas aprovadas com tempo <= 20 minutos
+SELECT
+    IdReceita,
+    Titulo,
+    TempoPreparacao,
+    Porcoes,
+    Categoria
+FROM dbo.Receita
+WHERE Origem = 'Publica'
+  AND EstadoModeracao = 'Aprovada'
+  AND TempoPreparacao <= 20
+ORDER BY TempoPreparacao ASC, Titulo ASC;
+
+-- 2. JOIN: despensa de um utilizador (ex.: Daniel Costa) ordenada por validade
+SELECT
+    u.Nome AS Utilizador,
+    i.Nome AS Ingrediente,
+    d.Quantidade,
+    d.Unidade,
+    d.DataValidade
+FROM dbo.Despensa_Item d
+JOIN dbo.Utilizador u ON u.IdUtilizador = d.IdUtilizador
+JOIN dbo.Ingrediente i ON i.IdIngrediente = d.IdIngrediente
+WHERE u.Email = 'daniel.costa@ecochef.pt'
+ORDER BY d.DataValidade ASC, i.Nome ASC;
+
+-- 3. Regra-chave do domínio: receitas SEM alergénios nem ingredientes rejeitados do utilizador
+-- (exemplo para o Daniel Costa: exclui Gluten e ingredientes marcados como 'Rejeitado')
+SELECT
+    r.IdReceita,
+    r.Titulo,
+    r.Origem,
+    r.EstadoModeracao
+FROM dbo.Receita r
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM dbo.Receita_Ingrediente ri
+    JOIN dbo.Utilizador u ON u.Email = 'daniel.costa@ecochef.pt'
+    LEFT JOIN dbo.Ingrediente_Alergenio ia ON ia.IdIngrediente = ri.IdIngrediente
+    LEFT JOIN dbo.Utilizador_Alergia ua
+           ON ua.IdAlergia = ia.IdAlergia
+          AND ua.IdUtilizador = u.IdUtilizador
+    LEFT JOIN dbo.Preferencia_Ingrediente p
+           ON p.IdIngrediente = ri.IdIngrediente
+          AND p.IdUtilizador = u.IdUtilizador
+          AND p.Preferencia = 'Rejeitado'
+    WHERE ri.IdReceita = r.IdReceita
+      AND (ua.IdUtilizador IS NOT NULL OR p.IdUtilizador IS NOT NULL)
+)
+ORDER BY r.Titulo;
+
+-- 4. Agregação: média de avaliação por receita
+SELECT
+    r.Titulo,
+    COUNT(a.IdAvaliacao) AS TotalAvaliacoes,
+    CAST(AVG(CAST(a.Rating AS DECIMAL(4,2))) AS DECIMAL(4,2)) AS MediaRating
+FROM dbo.Avaliacao_Receita a
+JOIN dbo.Receita r ON r.IdReceita = a.IdReceita
+GROUP BY r.IdReceita, r.Titulo
+ORDER BY MediaRating DESC, TotalAvaliacoes DESC;
+
+-- 5. Agregação (admin): consumo de IA por dia (pedidos, tokens e erros)
+SELECT
+    CAST(DataPedido AS DATE) AS Dia,
+    COUNT(*) AS TotalPedidos,
+    SUM(TokensEntrada + TokensSaida) AS TotalTokens,
+    SUM(CASE WHEN Estado = 'Erro' THEN 1 ELSE 0 END) AS TotalErros
+FROM dbo.Historico_IA
+GROUP BY CAST(DataPedido AS DATE)
+ORDER BY Dia DESC;
+
+-- 6. Alertas de validade: itens que expiram nos próximos dias configurados (ex.: 3 dias)
+DECLARE @DiasAlerta INT = (
+    SELECT TRY_CAST(Valor AS INT)
+    FROM dbo.Parametro_Sistema
+    WHERE Chave = 'DiasAlertaValidade'
+);
+SET @DiasAlerta = ISNULL(@DiasAlerta, 3);
+
+SELECT
+    u.Nome AS Utilizador,
+    i.Nome AS Ingrediente,
+    d.Quantidade,
+    d.Unidade,
+    d.DataValidade
+FROM dbo.Despensa_Item d
+JOIN dbo.Utilizador u ON u.IdUtilizador = d.IdUtilizador
+JOIN dbo.Ingrediente i ON i.IdIngrediente = d.IdIngrediente
+WHERE d.DataValidade IS NOT NULL
+  AND d.DataValidade BETWEEN CAST(GETDATE() AS DATE)
+                         AND DATEADD(day, @DiasAlerta, CAST(GETDATE() AS DATE))
+ORDER BY d.DataValidade ASC, u.Nome ASC;
