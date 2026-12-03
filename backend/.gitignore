@@ -1,0 +1,23 @@
+# Dependências Node.js
+node_modules/
+
+# Variáveis de ambiente e segredos (nunca enviar para o Git)
+.env
+.env.local
+.env.*.local
+
+# Backups sensíveis do Azure (contêm chaves do App Service)
+docs/azure-backup/*.zip
+*.publishsettings
+
+# Logs e ficheiros temporários
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# Sistema operativo e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
